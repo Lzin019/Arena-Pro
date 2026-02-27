@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Slither-Craft: Battle Teams</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body, html { margin: 0; padding: 0; overflow: hidden; background: #050505; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        canvas { display: block; }
+        #ui-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        .interactive { pointer-events: auto; }
+        .mode-card {
+            cursor: pointer; transition: all 0.2s; border: 2px solid transparent;
+        }
+        .mode-card.active {
+            border-color: #ef4444; background: rgba(239, 68, 68, 0.1);
+        }
+        #preview-container {
+            width: 100%;
+            height: 140px;
+            background: radial-gradient(circle, #1a1a1a 0%, #0a0a0a 100%);
+            border-radius: 16px;
+            margin-bottom: 1rem;
+            border: 1px solid #333;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .team-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 1px solid rgba(255,255,255,0.1); transition: all 0.3s; }
+        .player-status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin: 0 2px; }
+        #round-announcement {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            z-index: 200; pointer-events: none; text-align: center; opacity: 0; transition: opacity 0.5s;
+        }
+        #solo-leaderboard {
+            position: absolute; top: 20px; right: 20px; width: 220px;
+            background: rgba(0, 0, 0, 0.5); backdrop-blur: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px;
+            padding: 12px; color: white; pointer-events: none;
+        }
+        .leader-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; padding-bottom: 2px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+        .leader-row.me { color: #facc15; font-weight: bold; }
+
+        #minimap-container {
+            position: absolute; bottom: 20px; right: 20px;
+            width: 150px; height: 150px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            border-radius: 12px;
+            overflow: hidden;
+            backdrop-filter: blur(5px);
+        }
+        #minimap-canvas { width: 100%; height: 100%; }
+
+        #game-timer, #solo-timer {
+            font-family: 'Courier New', Courier, monospace;
+            text-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+
+        .custom-slider {
+            -webkit-appearance: none; width: 100%; height: 4px; background: #333; border-radius: 2px; outline: none;
+        }
+        .custom-slider::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 14px; height: 14px; background: #ef4444; border-radius: 50%; cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Menu Principal -->
+    <div id="lobby" class="fixed inset-0 flex items-center justify-center z-50 bg-black/95 backdrop-blur-md p-4">
+        <div class="bg-zinc-900 p-6 rounded-2xl border border-zinc-700 shadow-2xl w-full max-w-lg text-white interactive overflow-y-auto max-h-[95vh]">
+            <h1 class="text-3xl font-black mb-1 text-center bg-gradient-to-r from-red-500 to-yellow-500 bg-clip-text text-transparent italic tracking-tighter">ARENA PRO</h1>
+            <p class="text-center text-[9px] text-zinc-500 mb-4 uppercase tracking-widest font-bold">EDIÇÃO CUSTOMIZADA</p>
+
+            <div id="preview-container">
+                <canvas id="preview-canvas" class="w-full h-full"></canvas>
+            </div>
+
+            <div class="space-y-4">
+                <input type="text" id="player-name" maxlength="12" placeholder="Seu apelido..." class="w-full bg-zinc-800 border border-zinc-700 rounded-lg p-3 outline-none focus:border-red-500 transition-all text-sm">
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div id="mode-solo" class="mode-card active bg-zinc-800 p-2 rounded-xl text-center" onclick="setMode('solo')">
+                        <span class="block font-bold text-xs">SOLO</span>
+                    </div>
+                    <div id="mode-teams" class="mode-card bg-zinc-800 p-2 rounded-xl text-center" onclick="setMode('teams')">
+                        <span class="block font-bold text-xs">TIMES</span>
+                    </div>
+                </div>
+
+                <!-- Painel de Customização -->
+                <div id="customization-area" class="bg-zinc-800/50 p-4 rounded-xl border border-zinc-700 space-y-4">
+                    <div class="space-y-2">
+                        <label class="text-[10px] uppercase text-zinc-500 font-bold">Cor da Pele</label>
+                        <div class="flex gap-2 flex-wrap justify-center" id="color-picker"></div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="space-y-1">
+                            <label class="text-[10px] uppercase text-zinc-500 font-bold">Padrão</label>
+                            <select id="skin-pattern" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg p-2 text-xs outline-none">
+                                <option value="solid">Sólido</option>
+                                <option value="neon">Neon (Brilho)</option>
+                                <option value="striped">Listrado</option>
+                                <option value="dotted">Pontilhado</option>
+                                <option value="snake">Pele de Cobra</option>
+                            </select>
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-[10px] uppercase text-zinc-500 font-bold">Chapéu / Item</label>
+                            <select id="accessory-type" class="w-full bg-zinc-800 border border-zinc-700 rounded-lg p-2 text-xs outline-none">
+                                <option value="none">Nenhum</option>
+                                <option value="crown">Coroa Real</option>
+                                <option value="tophat">Cartola</option>
+                                <option value="horns">Chifres</option>
+                                <option value="antenna">Antena</option>
+                                <option value="halo">Auréola</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-6 pt-2">
+                        <div class="space-y-2">
+                            <div class="flex justify-between">
+                                <label class="text-[10px] uppercase text-zinc-500 font-bold">Brilho</label>
+                                <span id="glow-val" class="text-[10px] text-red-500">10</span>
+                            </div>
+                            <input type="range" id="skin-glow" min="0" max="30" value="10" class="custom-slider">
+                        </div>
+                        <div class="space-y-2">
+                            <div class="flex justify-between">
+                                <label class="text-[10px] uppercase text-zinc-500 font-bold">Tamanho Olho</label>
+                                <span id="eye-val" class="text-[10px] text-red-500">1.0</span>
+                            </div>
+                            <input type="range" id="eye-size" min="5" max="15" value="10" class="custom-slider">
+                        </div>
+                    </div>
+                </div>
+
+                <button id="start-btn" class="w-full bg-red-600 hover:bg-red-500 text-white font-black py-4 rounded-xl shadow-lg transition-all uppercase tracking-widest text-sm">
+                    ENTRAR NA ARENA
+                </button>
+            </div>
+            <p class="mt-4 text-[9px] text-zinc-500 text-center uppercase tracking-widest">Controles: [Enter] +100 Score | [Backspace] -100 Score | [Mouse Esquerdo] Dash</p>
+        </div>
+    </div>
+
+    <!-- UI Jogo -->
+    <div id="round-announcement">
+        <h2 id="round-text" class="text-6xl font-black text-white italic drop-shadow-2xl">ROUND 1</h2>
+        <p id="winner-text" class="text-xl text-red-500 font-bold uppercase tracking-[0.3em] mt-2"></p>
+    </div>
+
+    <div id="death-screen" class="fixed inset-0 flex items-center justify-center z-[100] bg-black/80 backdrop-blur-xl p-4 hidden">
+        <div class="bg-zinc-900 p-10 rounded-3xl border-4 border-red-600 shadow-2xl w-full max-sm text-center text-white interactive">
+            <h2 id="end-title" class="text-4xl font-black mb-2 italic text-red-500 uppercase">FIM</h2>
+            <p id="death-reason" class="text-zinc-500 text-xs uppercase mb-4"></p>
+            <div class="space-y-2 mb-8">
+                <div class="bg-zinc-800 rounded-xl p-3 flex justify-between px-6">
+                    <span class="text-zinc-500 text-[10px] uppercase font-bold">Tempo</span>
+                    <span id="final-time" class="font-black text-xl">00:00</span>
+                </div>
+                <div class="bg-zinc-800 rounded-xl p-3 flex justify-between px-6">
+                    <span class="text-zinc-500 text-[10px] uppercase font-bold">Score Final</span>
+                    <span id="final-score" class="font-black text-xl">0</span>
+                </div>
+            </div>
+            <button onclick="location.reload()" class="w-full bg-white text-black font-black py-4 rounded-xl hover:bg-zinc-200 transition-all uppercase tracking-widest">
+                VOLTAR AO MENU
+            </button>
+        </div>
+    </div>
+
+    <div id="ui-overlay">
+        <div class="absolute top-8 left-8 flex items-start gap-8">
+            <div class="text-white font-black text-3xl italic">
+                <span class="text-red-500 text-sm block not-italic tracking-widest uppercase mb-1">Score</span>
+                <span id="score-val">0</span>
+            </div>
+            <div id="solo-timer-container" class="hidden text-white font-black text-3xl italic">
+                <span class="text-yellow-500 text-sm block not-italic tracking-widest uppercase mb-1">Sobrevivência</span>
+                <span id="solo-timer">00:00</span>
+            </div>
+        </div>
+
+        <div id="solo-leaderboard" class="hidden">
+            <h3 class="text-[10px] font-black italic text-zinc-400 mb-2 uppercase tracking-tighter">Ranking Global</h3>
+            <div id="leaderboard-list"></div>
+        </div>
+
+        <div id="team-hud" class="absolute top-8 left-1/2 -translate-x-1/2 bg-black/60 p-4 rounded-2xl border border-white/10 hidden backdrop-blur-md text-center">
+             <div class="flex justify-center mb-2">
+                <div id="game-timer" class="text-xl font-bold text-zinc-400 px-4 py-1 bg-zinc-900/50 rounded-full border border-white/5">03:00</div>
+             </div>
+             <div class="flex items-center gap-12 px-4">
+                <div class="text-center">
+                    <div class="text-[10px] text-blue-400 font-bold uppercase mb-1 italic">TIME AZUL</div>
+                    <div id="blue-rounds" class="text-2xl font-black text-white mb-1">0</div>
+                    <div id="blue-alive" class="flex justify-center"></div>
+                </div>
+                <div class="text-zinc-600 font-black text-xl italic px-4">VS</div>
+                <div class="text-center">
+                    <div class="text-[10px] text-red-400 font-bold uppercase mb-1 italic">TIME VERMELHO</div>
+                    <div id="red-rounds" class="text-2xl font-black text-white mb-1">0</div>
+                    <div id="red-alive" class="flex justify-center"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="minimap-container" class="hidden">
+            <canvas id="minimap-canvas"></canvas>
+        </div>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+
+    <script type="module">
+        const COLORS = [
+            '#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6',
+            '#ec4899', '#ffffff', '#a855f7', '#06b6d4', '#eab308',
+            '#4ade80', '#fb7185'
+        ];
+        const BOT_NAMES = ['Dragon', 'Shadow', 'Viper', 'Killer', 'Hunter', 'Swift', 'Blaze', 'Venom', 'Ghost', 'Stalker', 'Rogue', 'Titan', 'Frost', 'Spike', 'Rex', 'Vortex', 'Phantom', 'Storm', 'Nitro'];
+
+        let worldSize = 5000;
+        let isPlaying = false;
+        let gameMode = 'solo';
+        let bots = [];
+        let food = [];
+        let score = 0;
+
+        let config = {
+            color: COLORS[0],
+            pattern: 'solid',
+            accessory: 'none',
+            glow: 10,
+            eyeSize: 10
+        };
+
+        let isDashing = false;
+        let lastDashPenaltyTime = 0;
+        let teamWins = { blue: 0, red: 0 };
+        let currentRound = 1;
+        let roundLocked = false;
+        let timeLeft = 180;
+        let survivalTime = 0;
+        let timerInterval = null;
+
+        const SOLO_BOT_COUNT = 30;
+
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const previewCanvas = document.getElementById('preview-canvas');
+        const pctx = previewCanvas.getContext('2d');
+        const minimapCanvas = document.getElementById('minimap-canvas');
+        const mctx = minimapCanvas.getContext('2d');
+
+        window.setMode = (mode) => {
+            gameMode = mode;
+            worldSize = mode === 'teams' ? 3000 : 8000;
+            document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('active'));
+            document.getElementById(`mode-${mode}`).classList.add('active');
+            updatePreview();
+        };
+
+        const colorPicker = document.getElementById('color-picker');
+        COLORS.forEach(c => {
+            const btn = document.createElement('button');
+            btn.className = `w-7 h-7 rounded-full border-2 border-transparent transition-transform hover:scale-110`;
+            btn.style.backgroundColor = c;
+            btn.onclick = () => {
+                config.color = c;
+                document.querySelectorAll('#color-picker button').forEach(b => b.classList.remove('border-white', 'scale-110'));
+                btn.classList.add('border-white', 'scale-110');
+                updatePreview();
+            };
+            if (c === config.color) btn.classList.add('border-white', 'scale-110');
+            colorPicker.appendChild(btn);
+        });
+
+        document.getElementById('skin-pattern').onchange = (e) => { config.pattern = e.target.value; updatePreview(); };
+        document.getElementById('accessory-type').onchange = (e) => { config.accessory = e.target.value; updatePreview(); };
+        document.getElementById('skin-glow').oninput = (e) => {
+            config.glow = parseInt(e.target.value);
+            document.getElementById('glow-val').innerText = config.glow;
+            updatePreview();
+        };
+        document.getElementById('eye-size').oninput = (e) => {
+            config.eyeSize = parseInt(e.target.value);
+            document.getElementById('eye-val').innerText = (config.eyeSize / 10).toFixed(1);
+            updatePreview();
+        };
+
+        function drawSnakeSegment(targetCtx, x, y, size, color, isHead, angle, team, pattern, glow, eyeSizeMul, accessory) {
+            targetCtx.save();
+            targetCtx.beginPath();
+            targetCtx.arc(x, y, size, 0, Math.PI * 2);
+
+            if (glow > 0) {
+                targetCtx.shadowBlur = glow;
+                targetCtx.shadowColor = color;
+            }
+
+            if (pattern === 'striped') {
+                targetCtx.fillStyle = Math.floor(x+y) % 20 < 10 ? color : '#222';
+            } else if (pattern === 'dotted') {
+                targetCtx.fillStyle = color;
+                targetCtx.fill();
+                targetCtx.fillStyle = 'rgba(0,0,0,0.3)';
+                targetCtx.beginPath(); targetCtx.arc(x, y, size*0.4, 0, Math.PI*2); targetCtx.fill();
+            } else if (pattern === 'snake') {
+                targetCtx.fillStyle = color;
+                targetCtx.fill();
+                targetCtx.strokeStyle = 'rgba(0,0,0,0.2)';
+                targetCtx.lineWidth = 1;
+                targetCtx.stroke();
+                targetCtx.beginPath(); targetCtx.moveTo(x-size, y); targetCtx.lineTo(x+size, y); targetCtx.stroke();
+            } else if (pattern === 'neon') {
+                targetCtx.strokeStyle = color;
+                targetCtx.lineWidth = 3;
+                targetCtx.stroke();
+                targetCtx.fillStyle = '#111';
+            } else {
+                targetCtx.fillStyle = color;
+            }
+            targetCtx.fill();
+            targetCtx.shadowBlur = 0;
+
+            if (team) {
+                targetCtx.strokeStyle = team === 'blue' ? '#00e5ff' : '#ff3d00';
+                targetCtx.lineWidth = 2;
+                targetCtx.stroke();
+            }
+
+            if (isHead) {
+                targetCtx.translate(x, y);
+                targetCtx.rotate(angle);
+
+                const eR = (size * 0.35) * (eyeSizeMul / 10);
+                targetCtx.fillStyle = 'white';
+                targetCtx.beginPath(); targetCtx.arc(size * 0.4, -size * 0.4, eR, 0, Math.PI * 2); targetCtx.fill();
+                targetCtx.beginPath(); targetCtx.arc(size * 0.4, size * 0.4, eR, 0, Math.PI * 2); targetCtx.fill();
+                targetCtx.fillStyle = 'black';
+                targetCtx.beginPath(); targetCtx.arc(size * 0.5, -size * 0.4, eR * 0.4, 0, Math.PI * 2); targetCtx.fill();
+                targetCtx.beginPath(); targetCtx.arc(size * 0.5, size * 0.4, eR * 0.4, 0, Math.PI * 2); targetCtx.fill();
+
+                targetCtx.rotate(-angle);
+                targetCtx.rotate(angle);
+
+                if (accessory === 'crown') {
+                    targetCtx.fillStyle = '#fbbf24';
+                    targetCtx.beginPath();
+                    targetCtx.moveTo(-size*0.5, -size*0.9);
+                    targetCtx.lineTo(size*0.5, -size*0.9);
+                    targetCtx.lineTo(size*0.5, -size*0.3);
+                    targetCtx.lineTo(-size*0.5, -size*0.3);
+                    targetCtx.closePath(); targetCtx.fill();
+                    targetCtx.beginPath();
+                    targetCtx.moveTo(-size*0.5, -size*0.9); targetCtx.lineTo(-size*0.7, -size*1.3); targetCtx.lineTo(-size*0.2, -size*1.1);
+                    targetCtx.lineTo(0, -size*1.4); targetCtx.lineTo(size*0.2, -size*1.1); targetCtx.lineTo(size*0.7, -size*1.3);
+                    targetCtx.lineTo(size*0.5, -size*0.9); targetCtx.fill();
+                } else if (accessory === 'tophat') {
+                    targetCtx.fillStyle = '#111';
+                    targetCtx.fillRect(-size*0.6, -size*0.4, size*1.2, size*0.2);
+                    targetCtx.fillRect(-size*0.4, -size*1.2, size*0.8, size*0.8);
+                    targetCtx.fillStyle = '#ef4444';
+                    targetCtx.fillRect(-size*0.4, -size*0.6, size*0.8, size*0.1);
+                } else if (accessory === 'horns') {
+                    targetCtx.strokeStyle = '#fff'; targetCtx.lineWidth = 4; targetCtx.lineCap = 'round';
+                    targetCtx.beginPath(); targetCtx.moveTo(0, -size*0.4); targetCtx.quadraticCurveTo(-size, -size*1.4, -size*1.2, -size); targetCtx.stroke();
+                    targetCtx.beginPath(); targetCtx.moveTo(0, size*0.4); targetCtx.quadraticCurveTo(-size, size*1.4, -size*1.2, size); targetCtx.stroke();
+                } else if (accessory === 'antenna') {
+                    targetCtx.strokeStyle = '#fff'; targetCtx.lineWidth = 2;
+                    targetCtx.beginPath(); targetCtx.moveTo(0, 0); targetCtx.lineTo(0, -size*1.8); targetCtx.stroke();
+                    targetCtx.fillStyle = color; targetCtx.beginPath(); targetCtx.arc(0, -size*1.8, 5, 0, Math.PI*2); targetCtx.fill();
+                } else if (accessory === 'halo') {
+                    targetCtx.strokeStyle = 'rgba(255,255,200,0.8)'; targetCtx.lineWidth = 3;
+                    targetCtx.shadowBlur = 10; targetCtx.shadowColor = 'yellow';
+                    targetCtx.beginPath(); targetCtx.ellipse(0, -size*1.2, size*0.8, size*0.3, 0, 0, Math.PI*2); targetCtx.stroke();
+                }
+            }
+            targetCtx.restore();
+        }
+
+        let previewOffset = 0;
+        function updatePreview() {
+            if (isPlaying) return;
+
+            previewCanvas.width = previewCanvas.offsetWidth;
+            previewCanvas.height = previewCanvas.offsetHeight;
+            pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+
+            const midY = previewCanvas.height / 2;
+            const midX = previewCanvas.width / 2;
+
+            previewOffset += 0.035;
+
+            let displayColor = gameMode === 'teams' ? '#3b82f6' : config.color;
+            let totalSegments = 10;
+            let segmentSpacing = 16;
+
+            for (let i = totalSegments; i >= 0; i--) {
+                const xOffset = (totalSegments/2 - i) * segmentSpacing;
+                const x = midX - xOffset;
+                const y = midY + (Math.sin(previewOffset - i * 0.45) * 18);
+
+                let angle = 0;
+                if (i === 0) {
+                    const nextY = midY + (Math.sin(previewOffset - (-0.5) * 0.45) * 18);
+                    angle = Math.atan2(nextY - y, segmentSpacing * 0.5);
+                }
+
+                const isHead = i === 0;
+                const size = isHead ? 20 : 16 - (i * 0.4);
+
+                drawSnakeSegment(
+                    pctx, x, y, size, displayColor, isHead, angle,
+                    gameMode === 'teams' ? 'blue' : null,
+                    config.pattern, config.glow, config.eyeSize, config.accessory
+                );
+            }
+
+            requestAnimationFrame(updatePreview);
+        }
+
+        class Snake {
+            constructor(id, name, color, isBot = false, team = null, startPos = null) {
+                this.id = id;
+                this.name = name || (isBot ? BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)] : 'Tu');
+                this.color = color;
+                this.isBot = isBot;
+                this.team = team;
+                this.reset(startPos);
+                this.speed = 4;
+                this.score = isBot ? 250 : 0;
+
+                if (!isBot) {
+                    this.pattern = config.pattern;
+                    this.glow = config.glow;
+                    this.eyeSize = config.eyeSize;
+                    this.accessory = config.accessory;
+                } else {
+                    this.pattern = 'solid';
+                    this.glow = 0;
+                    this.eyeSize = 10;
+                    this.accessory = 'none';
+                }
+
+                this.targetPoint = { x: Math.random() * worldSize, y: Math.random() * worldSize };
+                this.stateTimer = 0;
+            }
+
+            reset(startPos) {
+                const pos = startPos || {x: Math.random() * worldSize, y: Math.random() * worldSize};
+                this.segments = [];
+                for(let i=0; i<20; i++) this.segments.push({...pos});
+                this.angle = Math.random() * Math.PI * 2;
+                this.isDead = false;
+                this.size = 14;
+            }
+
+            update() {
+                if (this.isDead || roundLocked) return;
+
+                if (!this.isBot) {
+                    if (isDashing && score > 0) {
+                        this.speed = 14;
+                        if (Date.now() - lastDashPenaltyTime > 150) {
+                            score = Math.max(0, score - 1);
+                            lastDashPenaltyTime = Date.now();
+                        }
+                    } else {
+                        this.speed = this.speed > 4.5 ? this.speed * 0.9 : 4;
+                    }
+                }
+
+                const head = this.segments[0];
+                const newHead = { x: head.x + Math.cos(this.angle) * this.speed, y: head.y + Math.sin(this.angle) * this.speed };
+                if (newHead.x < 0 || newHead.x > worldSize || newHead.y < 0 || newHead.y > worldSize) { this.isDead = true; return; }
+                this.segments.unshift(newHead);
+                const currentS = this.isBot ? this.score : score;
+                const targetL = 20 + Math.floor(currentS / 5);
+                while (this.segments.length > targetL) this.segments.pop();
+                this.size = 12 + (currentS / 60);
+                if (this.isBot) this.updateBotAI();
+            }
+
+            updateBotAI() {
+                const head = this.segments[0];
+                this.stateTimer--;
+                let nearestE = null; let minDistE = 600;
+                const all = [mySnake, ...bots].filter(s => s && !s.isDead && s !== this);
+                for(let other of all) {
+                    if (gameMode === 'teams' && other.team === this.team) continue;
+                    const d = Math.hypot(other.segments[0].x - head.x, other.segments[0].y - head.y);
+                    if (d < minDistE) { minDistE = d; nearestE = other; }
+                }
+                if (nearestE) {
+                    const eH = nearestE.segments[0];
+                    this.targetPoint = { x: eH.x + Math.cos(nearestE.angle)*50, y: eH.y + Math.sin(nearestE.angle)*50 };
+                    this.speed = this.score > 50 ? 8 : 4;
+                } else {
+                    this.speed = 4;
+                    let nearestF = null; let minDistF = 400;
+                    for(let f of food.slice(0, 50)) {
+                        const d = Math.hypot(f.x - head.x, f.y - head.y);
+                        if (d < minDistF) { minDistF = d; nearestF = f; }
+                    }
+                    if (nearestF) this.targetPoint = { x: nearestF.x, y: nearestF.y };
+                    else if (this.stateTimer <= 0) {
+                        this.targetPoint = { x: Math.random()*worldSize, y: Math.random()*worldSize };
+                        this.stateTimer = 100 + Math.random()*200;
+                    }
+                }
+                let tA = Math.atan2(this.targetPoint.y - head.y, this.targetPoint.x - head.x);
+                let diff = tA - this.angle;
+                while(diff < -Math.PI) diff += Math.PI*2;
+                while(diff > Math.PI) diff -= Math.PI*2;
+                this.angle += diff * 0.08;
+            }
+        }
+
+        let mySnake = null;
+        let mousePos = { x: 0, y: 0 };
+
+        function drawMinimap() {
+            minimapCanvas.width = 150; minimapCanvas.height = 150;
+            mctx.clearRect(0, 0, 150, 150);
+            const scale = 150 / worldSize;
+            if (mySnake && !mySnake.isDead) {
+                mctx.fillStyle = mySnake.color;
+                mctx.beginPath(); mctx.arc(mySnake.segments[0].x * scale, mySnake.segments[0].y * scale, 3, 0, Math.PI * 2); mctx.fill();
+            }
+            bots.forEach(bot => {
+                if (!bot.isDead) {
+                    mctx.fillStyle = bot.color;
+                    mctx.beginPath(); mctx.arc(bot.segments[0].x * scale, bot.segments[0].y * scale, 2, 0, Math.PI * 2); mctx.fill();
+                }
+            });
+        }
+
+        function gameLoop() {
+            if (!isPlaying) return;
+            canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+
+            let zoomBase = gameMode === 'solo' ? 0.45 : 0.6;
+            let zoom = Math.max(0.12, zoomBase / (1 + (score / 5000)));
+
+            const head = (mySnake && !mySnake.isDead) ? mySnake.segments[0] : {x: worldSize/2, y: worldSize/2};
+            const camX = canvas.width / 2 - head.x * zoom;
+            const camY = canvas.height / 2 - head.y * zoom;
+
+            ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save(); ctx.translate(camX, camY); ctx.scale(zoom, zoom);
+
+            ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 2;
+            for(let i=0; i<=worldSize; i+=250) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, worldSize); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(worldSize, i); ctx.stroke();
+            }
+
+            ctx.save();
+            ctx.strokeStyle = '#ff0000';
+            ctx.lineWidth = 15;
+            ctx.shadowBlur = 40;
+            ctx.shadowColor = '#ff0000';
+            ctx.strokeRect(-5, -5, worldSize + 10, worldSize + 10);
+            ctx.restore();
+
+            food.forEach(f => {
+                ctx.fillStyle = f.color; ctx.beginPath(); ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2); ctx.fill();
+            });
+
+            const all = [mySnake, ...bots].filter(s => s && !s.isDead);
+            all.sort((a,b) => a.segments.length - b.segments.length);
+
+            all.forEach(snake => {
+                if (snake === mySnake) snake.angle = Math.atan2(mousePos.y - canvas.height/2, mousePos.x - canvas.width/2);
+                snake.update();
+                checkCollisions(snake);
+                snake.segments.forEach((s, i) => drawSnakeSegment(ctx, s.x, s.y, snake.size, snake.color, i===0, snake.angle, snake.team, snake.pattern, snake.glow, snake.eyeSize, snake.accessory));
+
+                food = food.filter(f => {
+                    if (Math.hypot(snake.segments[0].x - f.x, snake.segments[0].y - f.y) < snake.size + f.size) {
+                        if (snake === mySnake) score += f.val; else snake.score += f.val;
+                        return false;
+                    }
+                    return true;
+                });
+            });
+
+            if (gameMode === 'solo') {
+                for(let i=0; i<bots.length; i++) {
+                    if (bots[i].isDead) {
+                        bots[i] = new Snake('b'+Date.now()+i, null, COLORS[Math.floor(Math.random()*COLORS.length)], true);
+                    }
+                }
+                updateSoloLeaderboard();
+            } else {
+                updateTeamHUD(); checkRoundEnd();
+            }
+
+            ctx.restore();
+            document.getElementById('score-val').innerText = Math.floor(score);
+
+            let foodLimit = gameMode === 'teams' ? 250 : 1000;
+            if (food.length < foodLimit) spawnFood(30);
+
+            if(mySnake.isDead && isPlaying && gameMode === 'solo') gameOver("Colisão!");
+
+            drawMinimap();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function checkCollisions(snake) {
+            if (snake.isDead || roundLocked) return;
+            const head = snake.segments[0];
+            const others = [mySnake, ...bots].filter(s => s && !s.isDead && s !== snake);
+            for(let other of others) {
+                if (gameMode === 'teams' && snake.team === other.team) continue;
+                for (let seg of other.segments) {
+                    if (Math.hypot(head.x - seg.x, head.y - seg.y) < snake.size + other.size * 0.7) {
+                        snake.isDead = true;
+                        for(let j=0; j<snake.segments.length; j+=4) {
+                            food.push({x: snake.segments[j].x, y: snake.segments[j].y, size: 6, val: 15, color: snake.color});
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
+        function updateSoloLeaderboard() {
+            const list = [mySnake, ...bots].filter(s => !s.isDead).sort((a,b) => (b === mySnake ? score : b.score) - (a === mySnake ? score : a.score));
+            const listEl = document.getElementById('leaderboard-list'); listEl.innerHTML = '';
+            list.slice(0, 10).forEach((p, idx) => {
+                const row = document.createElement('div');
+                row.className = `leader-row ${p === mySnake ? 'me' : ''}`;
+                row.innerHTML = `<span>${idx+1}. ${p.name}</span><span>${Math.floor(p === mySnake ? score : p.score)}</span>`;
+                listEl.appendChild(row);
+            });
+        }
+
+        function spawnFood(count) {
+            for(let i=0; i<count; i++) food.push({x: Math.random()*worldSize, y: Math.random()*worldSize, size: 4+Math.random()*4, val: 10+Math.random()*20, color: COLORS[Math.floor(Math.random()*COLORS.length)]});
+        }
+
+        function startTimers() {
+            timeLeft = 180; survivalTime = 0; if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (!isPlaying || roundLocked) return;
+                if (gameMode === 'teams') {
+                    timeLeft--;
+                    document.getElementById('game-timer').innerText = formatTime(timeLeft);
+                    if (timeLeft <= 0) gameOver("Tempo Esgotado!");
+                } else {
+                    survivalTime++;
+                    document.getElementById('solo-timer').innerText = formatTime(survivalTime);
+                }
+            }, 1000);
+        }
+
+        function formatTime(s) { return `${Math.floor(s/60).toString().padStart(2,'0')}:${(s%60).toString().padStart(2,'0')}`; }
+
+        function checkRoundEnd() {
+            if (roundLocked) return;
+            const b = bots.concat(mySnake).filter(s => s && s.team === 'blue' && !s.isDead).length;
+            const r = bots.filter(s => s.team === 'red' && !s.isDead).length;
+            if (b === 0) { teamWins.red++; announceRound('Vermelho'); } else if (r === 0) { teamWins.blue++; announceRound('Azul'); }
+        }
+
+        function announceRound(w) {
+            roundLocked = true;
+            const el = document.getElementById('round-announcement');
+            const rText = document.getElementById('round-text');
+            const wText = document.getElementById('winner-text');
+
+            if (teamWins.blue >= 3 || teamWins.red >= 3) {
+                rText.innerText = `FIM DE JOGO`;
+                wText.innerText = `TIME ${w.toUpperCase()} É O CAMPEÃO!`;
+                el.style.opacity = 1;
+                setTimeout(() => {
+                    el.style.opacity = 0;
+                    gameOver(`Vitória do Time ${w}!`);
+                }, 3000);
+            } else {
+                rText.innerText = `ROUND ${currentRound} ENCERRADO`;
+                wText.innerText = `TIME ${w.toUpperCase()} VENCEU O ROUND!`;
+                el.style.opacity = 1;
+                setTimeout(() => {
+                    el.style.opacity = 0;
+                    nextRound();
+                }, 2000);
+            }
+        }
+
+        function nextRound() {
+            currentRound++;
+            roundLocked = false;
+
+            // No modo de times, resetamos para 800 de score
+            score = gameMode === 'teams' ? 800 : 0;
+            food = [];
+            mySnake.reset({x: 600, y: worldSize/2});
+            bots.forEach((b, i) => {
+                b.reset({x: b.team==='blue'?600:worldSize-600, y: worldSize/2 + (i*150-150)});
+                if (gameMode === 'teams') b.score = 800; // Todos os bots também começam com 800
+            });
+            spawnFood(100);
+        }
+
+        function updateTeamHUD() {
+            document.getElementById('blue-rounds').innerText = teamWins.blue;
+            document.getElementById('red-rounds').innerText = teamWins.red;
+            const drawPills = (t) => {
+                let h = ''; bots.concat(mySnake).filter(s => s && s.team === t).forEach(s => h += `<span class="player-status-dot ${s.isDead ? 'bg-zinc-700' : (t==='blue'?'bg-blue-400':'bg-red-400')}"></span>`); return h;
+            };
+            document.getElementById('blue-alive').innerHTML = drawPills('blue');
+            document.getElementById('red-alive').innerHTML = drawPills('red');
+        }
+
+        function gameOver(msg) {
+            isPlaying = false;
+            clearInterval(timerInterval);
+            document.getElementById('death-reason').innerText = msg;
+            document.getElementById('final-score').innerText = Math.floor(score);
+            document.getElementById('final-time').innerText = formatTime(gameMode === 'teams' ? (180 - timeLeft) : survivalTime);
+            document.getElementById('death-screen').classList.remove('hidden');
+        }
+
+        document.getElementById('start-btn').onclick = () => {
+            isPlaying = true;
+            teamWins = { blue: 0, red: 0 };
+            currentRound = 1;
+            document.getElementById('lobby').style.display = 'none';
+            document.getElementById('minimap-container').classList.remove('hidden');
+            const name = document.getElementById('player-name').value || 'Tu';
+
+            if (gameMode === 'teams') {
+                worldSize = 3000;
+                score = 800; // Jogador começa com 800
+                document.getElementById('team-hud').classList.remove('hidden');
+                mySnake = new Snake('p1', name, '#3b82f6', false, 'blue', {x: 600, y: worldSize/2});
+
+                // Bots aliados e rivais também começam com 800
+                bots = [new Snake('b1', 'Aliado', '#60a5fa', true, 'blue', {x: 600, y: worldSize/2 + 200}),
+                        new Snake('e1', 'Rival 1', '#ef4444', true, 'red', {x: worldSize-600, y: worldSize/2-100}),
+                        new Snake('e2', 'Rival 2', '#ef4444', true, 'red', {x: worldSize-600, y: worldSize/2+100})];
+                bots.forEach(b => b.score = 800);
+
+                spawnFood(200);
+            } else {
+                worldSize = 8000;
+                score = 0; // No modo solo continua 0
+                document.getElementById('solo-leaderboard').classList.remove('hidden');
+                document.getElementById('solo-timer-container').classList.remove('hidden');
+                mySnake = new Snake('p1', name, config.color);
+
+                bots = Array.from({length: SOLO_BOT_COUNT}, (_, i) => new Snake('b'+i, null, COLORS[i%COLORS.length], true));
+
+                const highScoresIndices = [];
+                while(highScoresIndices.length < 4) {
+                    let r = Math.floor(Math.random() * bots.length);
+                    if(!highScoresIndices.includes(r)) highScoresIndices.push(r);
+                }
+                highScoresIndices.forEach(idx => {
+                    bots[idx].score = 1500 + Math.random() * 1500;
+                });
+
+                spawnFood(1000);
+            }
+            startTimers();
+            gameLoop();
+        };
+
+        window.addEventListener('mousemove', e => mousePos = {x: e.clientX, y: e.clientY});
+        window.addEventListener('mousedown', (e) => { if (e.button === 0) isDashing = true; });
+        window.addEventListener('mouseup', (e) => { if (e.button === 0) isDashing = false; });
+
+        window.addEventListener('keydown', (e) => {
+            if (!isPlaying) return;
+            if (e.key === 'Enter') {
+                score += 100;
+            } else if (e.key === 'Backspace') {
+                score = Math.max(0, score - 100);
+                // Forçar remoção de segmentos excedentes imediatamente para feedback visual rápido
+                const targetL = 20 + Math.floor(score / 5);
+                while (mySnake.segments.length > targetL) mySnake.segments.pop();
+            }
+        });
+
+        updatePreview();
+    </script>
+</body>
+</html>
